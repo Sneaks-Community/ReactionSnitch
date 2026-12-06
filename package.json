@@ -31,5 +31,9 @@
     "eslint-plugin-unicorn": "^80.0.0",
     "globals": "^17.14.0",
     "pino-pretty": "^13.2.0"
+  },
+  "overrides":
+  {
+    "minimatch": "11.0.10"
   }
 }
