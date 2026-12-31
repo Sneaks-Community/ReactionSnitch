@@ -70,4 +70,12 @@ export default defineConfig([
       "perfectionist/sort-objects": "error"
     },
   },
+
+  // Discord payloads contain null
+  {
+    files: ["test/**/*.js"],
+    rules: {
+      "unicorn/no-null": "off",
+    },
+  },
 ]);

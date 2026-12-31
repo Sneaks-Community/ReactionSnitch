@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Test
+        run: npm test
+
       - name: npm audit (fail on high vulnerabilities)
         run: npm audit --audit-level=high
 
@@ -55,7 +58,15 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           target: runtime
           tags: reactionsnitch:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Without a token the bot parks, so a 503 proves the image starts and is complete.
+      - name: Smoke test the image
+        run: |
+          docker run -d --name smoke --read-only --cap-drop ALL reactionsnitch:test
+          for _ in $(seq 40); do docker logs smoke | grep -q "Health check server started" && break; sleep 0.25; done
+          docker exec smoke wget -qO- http://127.0.0.1:3000/ 2>&1 | grep "503 Service Unavailable"
