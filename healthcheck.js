@@ -31,7 +31,8 @@ function startHealthServer(logger, getParkedReason) {
     process.exit(1);
   });
 
-  server.listen(PORT, '127.0.0.1', () => {
+  // The options form rejects an invalid port; listen(PORT) would treat it as a socket file path.
+  server.listen({ host: '127.0.0.1', port: PORT }, () => {
     logger.info({ port: PORT }, 'Health check server started');
   });
 
