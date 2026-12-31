@@ -259,11 +259,45 @@ async function postEmbed(embed) {
   }
 }
 
+// Users who react while a partial's count is being checked, keyed by message and emoji.
+const pendingReactors = new Map();
+
+// A fetched count can include reactions newer than the event, so it proves a first
+// reaction only when the users already seen account for all of it.
+async function isFirstOnPartial(reaction, user, key) {
+  const reactors = new Set([user.id]);
+  pendingReactors.set(key, reactors);
+  try {
+    for (;;) {
+      const seen = reactors.size;
+      await reaction.fetch();
+      // Read through the message: discord.js never updates reaction.count once it is set.
+      const { cache } = reaction.message.reactions;
+      const count = cache.get(reaction.emoji.id ?? reaction.emoji.name)?.count ?? 0;
+      if (count <= seen) return count > 0;
+      // Events for reactions already in the count can still be on their way.
+      await sleep(1000);
+      if (count > reactors.size) return false;
+    }
+  } finally {
+    pendingReactors.delete(key);
+  }
+}
+
 // Handle MESSAGE_REACTION_ADD event — only notifies on the first reaction of
 // each emoji (reaction.count === 1). Partials are enabled (see Client config)
 // so this fires for reactions on uncached/older messages too.
 bot.on(Events.MessageReactionAdd, async (reaction, user) => {
   try {
+    // Someone reacted earlier and is still being checked, so this is not the first reaction.
+    const key = `${reaction.message.id}:${reaction.emoji.id ?? reaction.emoji.name}`;
+    const earlierReactors = pendingReactors.get(key);
+    if (earlierReactors) {
+      earlierReactors.add(user.id);
+      logger.debug({ userId: user.id }, "ReactionAdd: Skipping, an earlier reaction is being checked");
+      return;
+    }
+
     // Skip bots
     if (user.bot) {
       logger.debug({ userTag: user.tag }, "ReactionAdd: Skipping bot reaction");
@@ -271,10 +305,10 @@ bot.on(Events.MessageReactionAdd, async (reaction, user) => {
     }
 
     // Reactions on uncached messages arrive as partials with a null count.
-    // Fetch to populate reaction.count from Discord's API before the count check.
+    let isFirst = reaction.count === 1;
     if (reaction.partial) {
       try {
-        await reaction.fetch();
+        isFirst = await isFirstOnPartial(reaction, user, key);
       } catch (fetchError) {
         logger.error(
           { err: fetchError },
@@ -285,7 +319,7 @@ bot.on(Events.MessageReactionAdd, async (reaction, user) => {
     }
 
     // Only notify on the first reaction of each emoji.
-    if (reaction.count !== 1) {
+    if (!isFirst) {
       logger.debug(
         { count: reaction.count },
         "ReactionAdd: Skipping — count is not 1",
